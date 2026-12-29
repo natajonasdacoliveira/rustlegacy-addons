@@ -221,7 +221,7 @@ public class ConstructionControls : Component
 		double now = RealTime.NowDouble;
 		if ( now < _nextHammerSwingAt ) return false;
 		_nextHammerSwingAt = now + HammerSwingSeconds;
-		player.Components.Get<PlayerTools>()?.PreviewSequence( "attack1", 0f );
+		player.Components.Get<PlayerTools>()?.PreviewSequence( "fire_1", 0f );
 		return true;
 	}
 

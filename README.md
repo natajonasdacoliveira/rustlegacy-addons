@@ -8,7 +8,7 @@ Independent addon projects for Rust Legacy (`redfive.rustlegacy`) on s&box. Each
 | Crafting HUD | [Project](addons/crafting_hud/crafting_hud.sbproj) | [#15](https://github.com/rustlegacyio/rustlegacy-plugins/pull/15) | Packaged for Workshop testing |
 | Craft Sprint | [Project](addons/craft_sprint/craft_sprint.sbproj) | [#14](https://github.com/rustlegacyio/rustlegacy-plugins/pull/14) | Pending sprint command changes |
 | Loot Around | [Project](addons/loot_around/loot_around.sbproj) | [#10](https://github.com/rustlegacyio/rustlegacy-plugins/pull/10) | Pending view command changes |
-| BuildingTools | [Project](addons/building_tools/building_tools.sbproj) | [#7](https://github.com/rustlegacyio/rustlegacy-plugins/pull/7) | Client assets; pending review fixes and icon replacement or license confirmation |
+| BuildingTools | [Project](addons/building_tools/building_tools.sbproj) | [#7](https://github.com/rustlegacyio/rustlegacy-plugins/pull/7) | [Client scripts and asset notes](addons/building_tools/README.md) |
 | TriangleBuilding | [Project](addons/triangle_building/triangle_building.sbproj) | [#6](https://github.com/rustlegacyio/rustlegacy-plugins/pull/6) | Client assets; pending 3.2 building API migration |
 
 ActionWheel, Craft Sprint and Loot Around contain both shared client scripts (`.csx`) and server plugins (`.server.csx`). Crafting HUD is client-only. BuildingTools and TriangleBuilding are asset/client projects; the server plugin work remains in the corresponding original PRs.

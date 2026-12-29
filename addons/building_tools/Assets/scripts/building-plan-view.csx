@@ -23,8 +23,8 @@ public class BuildingPlanView : Component
 {
 	const float LeafWidth = 8.75f;
 	const float SheetHeight = 10f;
-	// The published view model provides the hands and idle pose.
-	readonly StringToken _propBone = new StringToken( "hammer_handle" );
+	// The game's hammer rig attaches the prop to the right hand at v_axe_root.
+	readonly StringToken _propBone = new StringToken( "v_axe_root" );
 	readonly Rotation _paperRotation = Rotation.From( new Angles( 11f, 14f, 8f ) );
 	GameObject _rig;
 	SkinnedModelRenderer _hands;
@@ -48,7 +48,10 @@ public class BuildingPlanView : Component
 		if ( !_held )
 		{
 			_held = true;
-			Play( "idle", true );
+			var sequence = _hands.Sequence;
+			sequence.Name = "deploy";
+			sequence.Looping = false;
+			sequence.Time = 0f;
 		}
 	}
 
@@ -90,14 +93,6 @@ public class BuildingPlanView : Component
 		if ( _rig.IsValid() && _rig.Enabled != enabled ) _rig.Enabled = enabled;
 	}
 
-	void Play( string name, bool loop )
-	{
-		var sequence = _hands.Sequence;
-		sequence.Name = name;
-		sequence.Looping = loop;
-		sequence.Time = 0f;
-	}
-
 	bool CreateView()
 	{
 		var hammer = ItemVariants.Find( "buildingtools_hammer" );
@@ -105,7 +100,7 @@ public class BuildingPlanView : Component
 		var model = hammer.HeldViewModel;
 		if ( model == null || model.IsError )
 		{
-			ItemVariants.LoadModels( hammer, false );
+			ItemVariants.LoadModels( hammer, true );
 			model = hammer.HeldViewModel;
 			if ( model == null || model.IsError ) return false;
 		}
@@ -121,6 +116,7 @@ public class BuildingPlanView : Component
 		_held = false;
 		var arms = CreatePart( _rig, "Building Plan Hands" );
 		_hands = arms.Components.Create<SkinnedModelRenderer>();
+		arms.LocalPosition = hammer.ViewOffset;
 		_hands.UseAnimGraph = false;
 		_hands.Model = model;
 		_hands.RenderType = ModelRenderer.ShadowRenderType.Off;
