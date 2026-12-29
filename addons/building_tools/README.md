@@ -6,7 +6,9 @@
 
 Equip a Building Plan and use the Construction button or `/buildingplan` to choose a learned piece. Click to place it and use `/buildingplancancel` to stop the standalone preview. With this addon, hold right click or the configured construction key for the radial menu. Escape cancels the preview.
 
-Equip the game's regular Hammer and use the same Construction button, `/buildinghammer`, or the radial menu for repairs and upgrades. Holding left click still performs the game's demolition action. Existing Building Hammers keep their left-click repair behavior. A server without the regular Hammer gets a fallback recipe.
+With both the addon and server plugin active, equip the regular Hammer and left-click a damaged piece to repair it. Hold left click to repeat repairs. Hold right click for the tool menu and choose **Remove** to demolish an eligible piece. Opening the menu cancels a repair that has not landed yet. Existing Building Hammers use the same repair controls.
+
+Without the client addon, the regular Hammer keeps the game's default demolition input. Use the Construction button or `/buildinghammer` to repair through the server menu. A game build without the regular Hammer gets a fallback recipe.
 
 ## Server setup
 

@@ -174,6 +174,36 @@ public class ConstructionControls : Component
 	double _nextCommandAt;
 	double _nextHammerSwingAt;
 
+	IDisposable _earlyUpdate;
+	IDisposable _earlyFixed;
+	bool _repairHeld;
+
+	protected override void OnEnabled()
+	{
+		_earlyUpdate = Scene.AddHook( GameObjectSystem.Stage.StartUpdate, -100, () => CaptureHammerInput(), "BuildingTools", "Repair" );
+		_earlyFixed = Scene.AddHook( GameObjectSystem.Stage.StartFixedUpdate, -100, () => CaptureHammerInput(), "BuildingTools", "Repair" );
+	}
+
+	protected override void OnDisabled()
+	{
+		_earlyUpdate?.Dispose();
+		_earlyFixed?.Dispose();
+		_repairHeld = false;
+	}
+
+	void CaptureHammerInput()
+	{
+		if ( !Input.Down( "Attack1" ) ) return;
+		var player = RustPlayer.Local;
+		if ( player == null || player.IsDead || player.UiOpen || PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible ) return;
+		var item = player.Inventory?.ActiveStack.Definition;
+		if ( item == null || item.VariantId != 0 || item.Title != "Hammer" || PluginLink.Get( "BuildingTools", "hammer" ) != "repair" ) return;
+
+		// Consume every held frame before the native Hammer can count a demolition blow.
+		Input.Clear( "Attack1" );
+		if ( !player.ClickClosedUi && !Mouse.Visible && _overlay == null && _gestureAction == null ) _repairHeld = true;
+	}
+
 	protected override void OnStart()
 	{
 		_screen = Components.Get<ScreenPanel>();
@@ -183,6 +213,8 @@ public class ConstructionControls : Component
 
 	protected override void OnUpdate()
 	{
+		bool repairHeld = _repairHeld;
+		_repairHeld = false;
 		var player = RustPlayer.Local;
 		if ( player == null || player.IsDead )
 		{
@@ -256,12 +288,11 @@ public class ConstructionControls : Component
 			{
 				Send( "/snap plan" );
 			}
-			// The normal Hammer owns primary fire (hold to demolish). Repair with its menu.
-			else if ( held == "Building Hammer" && !placing && !player.UiOpen && !player.ClickClosedUi )
+			else if ( hammer && !placing && !player.UiOpen && !player.ClickClosedUi && !rightDown && !bindDown )
 			{
-				bool pressed = Input.Pressed( "Attack1" );
-				bool repeat = Input.Down( "Attack1" ) && _commands.Count == 0 && RealTime.NowDouble >= _nextCommandAt;
-				if ( (pressed || repeat) && SwingHammer( player ) ) Send( "/buildinghammer hit" );
+				bool hit = held == "Building Hammer" ? Input.Down( "Attack1" ) : repairHeld;
+				if ( hit && _commands.Count == 0 && RealTime.NowDouble >= _nextCommandAt && SwingHammer( player ) )
+					Send( "/buildinghammer hit" );
 			}
 			else if ( plan && placing && ServerConfig.InventoryComfort && !player.UiOpen && !player.ClickClosedUi )
 			{
