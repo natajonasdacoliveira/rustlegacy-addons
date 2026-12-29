@@ -19,6 +19,85 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 	toolsObject.Components.Create<ConstructionControls>();
 }
 
+public class ConstructionWheelGeometry
+{
+	public double SectorAngle( int index, int count ) => index * 2d * Math.PI / count + (count == 2 ? Math.PI / 2d : 0d);
+
+	public ConstructionWheelPointer CreatePointer() => new ConstructionWheelPointer( this );
+
+	public int SelectSector( Vector2 offset, int count, int innerRadius, int outerRadius )
+	{
+		float distance = offset.LengthSquared;
+		if ( count < 1 || distance < innerRadius * innerRadius || (outerRadius > 0 && distance > outerRadius * outerRadius) ) return -1;
+		double sector = (Math.Atan2( offset.x, -offset.y ) - SectorAngle( 0, count )) * count / (2d * Math.PI);
+		return ((int)Math.Floor( sector + 0.5d ) + count) % count;
+	}
+
+	public List<string> SectorPolygons( int radius, int outer, int inner, int index, int count, int segments )
+	{
+		var polygons = new List<string>();
+		double arc = 2d * Math.PI / count;
+		for ( int segment = 0; segment < segments; segment++ )
+		{
+			var points = new List<string>();
+			for ( int j = 0; j <= 3; j++ )
+				points.Add( ShapePoint( radius, outer, SectorAngle( index, count ) + arc * (-0.5d + (segment + j / 3d) / segments) ) );
+			for ( int j = 3; j >= 0; j-- )
+				points.Add( ShapePoint( radius, inner, SectorAngle( index, count ) + arc * (-0.5d + (segment + j / 3d) / segments) ) );
+			polygons.Add( $"polygon({string.Join( ", ", points )})" );
+		}
+		return polygons;
+	}
+
+	string ShapePoint( int radius, int distance, double angle )
+	{
+		int x = radius + (int)Math.Round( Math.Sin( angle ) * distance );
+		int y = radius - (int)Math.Round( Math.Cos( angle ) * distance );
+		return $"{x}px {y}px";
+	}
+}
+
+public class ConstructionWheelPointer
+{
+	readonly ConstructionWheelGeometry _geometry;
+	Vector2 _atOpen;
+	bool _ready;
+	bool _waitingForMotion;
+
+	public ConstructionWheelPointer( ConstructionWheelGeometry geometry ) => _geometry = geometry;
+
+	public bool Center( Vector2 center, float width )
+	{
+		if ( width <= 0f ) return false;
+		Mouse.Position = center;
+		_atOpen = Mouse.Position;
+		_waitingForMotion = (_atOpen - center).LengthSquared > 4f;
+		_ready = true;
+		return true;
+	}
+
+	public int Point( Vector2 center, float width, int radius, int count, int inner, int outer )
+	{
+		if ( !_ready || width <= 0f ) return -1;
+		var point = Mouse.Position;
+		if ( _waitingForMotion )
+		{
+			if ( (point - _atOpen).LengthSquared <= 4f ) return -1;
+			_waitingForMotion = false;
+		}
+		return _geometry.SelectSector( (point - center) * (radius * 2 / width), count, inner, outer );
+	}
+
+	public int Release( Vector2 center, float width, int radius, int count, int inner, int outer )
+	{
+		int index = Point( center, width, radius, count, inner, outer );
+		Cancel();
+		return index;
+	}
+
+	public void Cancel() => _ready = false;
+}
+
 public class ConstructionOption
 {
 	public int Number { get; set; }
@@ -52,8 +131,8 @@ public class ConstructionControls : Component
 	readonly Queue<string> _commands = new Queue<string>();
 	readonly Dictionary<Panel, DisplayMode?> _hiddenCraftPanels = new Dictionary<Panel, DisplayMode?>();
 	readonly Game.Overlay _gameOverlay = new Game.Overlay();
-	object _actionWheelGeometry;
-	object _pointer;
+	readonly ConstructionWheelGeometry _geometry = new ConstructionWheelGeometry();
+	ConstructionWheelPointer _pointer;
 	ScreenPanel _screen;
 	Panel _overlay;
 	Panel _placementFocus;
@@ -107,12 +186,13 @@ public class ConstructionControls : Component
 		var player = RustPlayer.Local;
 		if ( player == null || player.IsDead )
 		{
-			Reset();
+			ResetControls();
 			_lastPayload = null;
 			return;
 		}
 		SendNext( player );
-		bool placing = player.PlacingTool?.Contains( PlacementCursor ) == true;
+		bool placing = player.PlacingTool?.Contains( PlacementCursor ) == true
+			|| (player.Inventory?.ActiveStack.Definition?.DisplayTitle == "Building Plan" && !string.IsNullOrEmpty( player.PlacingTool ));
 		UpdatePlacementFocus( placing );
 		bool escapeHandled = _escapeFrames > 0;
 		if ( escapeHandled )
@@ -131,7 +211,7 @@ public class ConstructionControls : Component
 		bool plan = held == "Building Plan";
 		bool paused = PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible;
 		UpdateFoundationSnapHint( plan && !paused && !player.UiOpen );
-		if ( _overlay != null && ((_twig && held != "Building Plan") || (_hammer && held != "Building Hammer")) )
+		if ( _overlay != null && ((_twig && held != "Building Plan") || (_hammer && !IsHammer( held ))) )
 		{
 			Close();
 			return;
@@ -143,10 +223,10 @@ public class ConstructionControls : Component
 			return;
 		}
 
-		UpdateTargetHealth( held == "Building Hammer" && !paused && !player.UiOpen && _overlay == null && _gestureAction == null && !Mouse.Visible );
+		UpdateTargetHealth( IsHammer( held ) && !paused && !player.UiOpen && _overlay == null && _gestureAction == null && !Mouse.Visible );
 		if ( _gestureAction != null )
 		{
-			if ( paused || held != _gestureItem || (!_holdAvailable && _gestureItem != "Building Hammer") )
+			if ( paused || held != _gestureItem || !_holdAvailable )
 			{
 				CancelGesture();
 				return;
@@ -161,13 +241,13 @@ public class ConstructionControls : Component
 		}
 		else if ( _overlay == null && !paused && !Mouse.Visible )
 		{
-			bool hammer = held == "Building Hammer";
-			if ( (hammer || (_holdAvailable && plan)) && rightDown && !_rightHandled )
+			bool hammer = IsHammer( held );
+			if ( _holdAvailable && (hammer || plan) && rightDown && !_rightHandled )
 			{
 				_rightHandled = true;
 				BeginGesture( "Attack2", held );
 			}
-			else if ( bindDown && !_bindHandled && !hammer )
+			else if ( bindDown && !_bindHandled && (hammer || plan) )
 			{
 				_bindHandled = true;
 				BeginGesture( _buildBind, held );
@@ -176,7 +256,8 @@ public class ConstructionControls : Component
 			{
 				Send( "/snap plan" );
 			}
-			else if ( hammer && !placing && !player.UiOpen && !player.ClickClosedUi )
+			// The normal Hammer owns primary fire (hold to demolish). Repair with its menu.
+			else if ( held == "Building Hammer" && !placing && !player.UiOpen && !player.ClickClosedUi )
 			{
 				bool pressed = Input.Pressed( "Attack1" );
 				bool repeat = Input.Down( "Attack1" ) && _commands.Count == 0 && RealTime.NowDouble >= _nextCommandAt;
@@ -215,6 +296,8 @@ public class ConstructionControls : Component
 		int hovered = HoverIndex();
 		SetHighlight( hovered >= 0 ? hovered : _rememberedIndex );
 	}
+
+	bool IsHammer( string title ) => title == "Hammer" || title == "Building Hammer";
 
 	bool SwingHammer( RustPlayer player )
 	{
@@ -261,7 +344,7 @@ public class ConstructionControls : Component
 			_snapBind = values?.Length == 2 && int.TryParse( values[0], out var slot ) && slot >= 1 && slot <= 4 ? $"PluginKey{slot}" : null;
 		}
 
-		string payload = _gestureItem == "Building Hammer" ? hammer : _gestureAction != null ? build : hammer ?? build;
+		string payload = IsHammer( _gestureItem ) ? hammer : _gestureAction != null ? build : hammer ?? build;
 		if ( payload == _lastPayload ) return;
 		_lastPayload = payload;
 		if ( payload == null && _wheelGesture != 0 ) ClearGesture();
@@ -411,7 +494,7 @@ public class ConstructionControls : Component
 		_gestureAction = action;
 		_gestureItem = item;
 		_gestureSequence++;
-		Send( item == "Building Hammer" ? $"/buildinghammer menu {_gestureSequence}" : $"/buildingplanhold {_gestureSequence}" );
+		Send( IsHammer( item ) ? $"/buildinghammer menu {_gestureSequence}" : $"/buildingplanhold {_gestureSequence}" );
 	}
 
 	void CancelGesture()
@@ -422,7 +505,7 @@ public class ConstructionControls : Component
 			return;
 		}
 		if ( _gestureAction != null )
-			Send( _gestureItem == "Building Hammer" ? $"/buildinghammer close {_gestureSequence}" : "/buildingplanclose" );
+			Send( IsHammer( _gestureItem ) ? $"/buildinghammer close {_gestureSequence}" : "/buildingplanclose" );
 		ClearGesture();
 	}
 
@@ -444,7 +527,7 @@ public class ConstructionControls : Component
 		int gesture = 0;
 		if ( header.Length > gestureIndex ) int.TryParse( header[gestureIndex], out gesture );
 		if ( gesture > 0 && (_gestureAction == null || gesture != _gestureSequence
-			|| hammer != (_gestureItem == "Building Hammer")) )
+			|| hammer != IsHammer( _gestureItem )) )
 		{
 			if ( hammer ) Send( $"/buildinghammer close {gesture}" );
 			else if ( _gestureAction == null ) Send( "/buildingplanclose" );
@@ -456,9 +539,7 @@ public class ConstructionControls : Component
 		_twig = !_hammer && header.Length >= 5 && header[4] == "twig";
 		_tier = _hammer ? header[2] : null;
 		_health = _hammer ? header[3] : null;
-		_actionWheelGeometry = Game.Scripting.Globals.Get<object>( "rustlegacy.actionwheel.geometry-v1", null );
-		if ( _actionWheelGeometry == null ) return;
-		_pointer = _actionWheelGeometry.CreatePointer();
+		_pointer = _geometry.CreatePointer();
 		_centerCursor = true;
 
 		var root = _screen.GetPanel();
@@ -531,7 +612,7 @@ public class ConstructionControls : Component
 	void AddSectors( ConstructionOption option, int index )
 	{
 		int sections = (8 + _options.Count - 1) / _options.Count;
-		List<string> polygons = _actionWheelGeometry.SectorPolygons( Radius, RingRadius, InnerRadius, index, _options.Count, sections );
+		List<string> polygons = _geometry.SectorPolygons( Radius, RingRadius, InnerRadius, index, _options.Count, sections );
 		foreach ( var polygon in polygons )
 		{
 			var sector = _wheel.AddChild<Panel>();
@@ -567,7 +648,7 @@ public class ConstructionControls : Component
 			var iconPath = ItemDatabase.Find( option.Item )?.IconPath;
 			if ( !string.IsNullOrEmpty( iconPath ) ) texture = Texture.Load( iconPath );
 		}
-		double angle = _actionWheelGeometry.SectorAngle( index, _options.Count );
+		double angle = _geometry.SectorAngle( index, _options.Count );
 		int left = Radius + (int)Math.Round( Math.Sin( angle ) * IconRadius ) - IconSize / 2;
 		int top = Radius - (int)Math.Round( Math.Cos( angle ) * IconRadius ) - IconSize / 2;
 		if ( remove || rotate )
@@ -710,7 +791,7 @@ public class ConstructionControls : Component
 	void CancelPlacement()
 	{
 		ClearPlacementFocus();
-		Send( "/trianglecancel" );
+		Send( RustPlayer.Local?.PlacingTool?.Contains( PlacementCursor ) == true ? "/trianglecancel" : "/buildingplancancel" );
 	}
 
 	void ClearPlacementFocus()
@@ -719,9 +800,9 @@ public class ConstructionControls : Component
 		_placementFocus = null;
 	}
 
-	protected override void OnDestroy() => Reset();
+	protected override void OnDestroy() => ResetControls();
 
-	void Reset()
+	void ResetControls()
 	{
 		_escapeFrames = 0;
 		_rightHandled = false;

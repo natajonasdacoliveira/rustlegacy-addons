@@ -95,7 +95,7 @@ public class BuildingPlanView : Component
 
 	bool CreateView()
 	{
-		var hammer = ItemVariants.Find( "buildingtools_hammer" );
+		var hammer = ItemDatabase.Find( "Hammer" ) ?? ItemVariants.Find( "buildingtools_hammer" );
 		if ( hammer == null ) return false;
 		var model = hammer.HeldViewModel;
 		if ( model == null || model.IsError )

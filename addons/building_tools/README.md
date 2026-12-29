@@ -2,11 +2,21 @@
 
 [BuildingTools.sbproj](building_tools.sbproj) is the client addon for the [BuildingTools server plugin](https://github.com/rustlegacyio/rustlegacy-plugins/pull/7). The project targets `redfive.rustlegacy`. It contains no server plugin.
 
-The three scripts draw the held plan, handle construction controls and render twig pieces. The current server selector uses [TriangleBuilding](https://github.com/rustlegacyio/rustlegacy-plugins/pull/6). The radial controls use the pointer and geometry supplied by [ActionWheel](../action_wheel/).
+## Controls
+
+Equip a Building Plan and use the Construction button or `/buildingplan` to choose a learned piece. Click to place it and use `/buildingplancancel` to stop the standalone preview. With this addon, hold right click or the configured construction key for the radial menu. Escape cancels the preview.
+
+Equip the game's regular Hammer and use the same Construction button, `/buildinghammer`, or the radial menu for repairs and upgrades. Holding left click still performs the game's demolition action. Existing Building Hammers keep their left-click repair behavior. A server without the regular Hammer gets a fallback recipe.
+
+## Server setup
+
+The server needs a game build with `UpgradeBuilding`. Square pieces and the standard menus work with the server plugin alone. [TriangleBuilding](https://github.com/rustlegacyio/rustlegacy-plugins/pull/6) adds triangle placement and snapping when available. The radial menu includes its own controls and works without ActionWheel. The client script draws twig pieces from their replicated variants, including pieces already present when a player joins.
+
+Stock structure crafting stays enabled by default. Existing configurations retain their `BlockStructureCrafting` setting. The plugin blocks upgrades and removal for five minutes after the piece takes damage. Removal also requires the original placer and an open placement edit window. Upgrading preserves the health percentage and does not restart that window.
 
 ## Artwork
 
-The server plugin uses the game's Paper icon for the plan and the Uber Hammer icon and models for the hammer. The addon uses the hammer's view model for the player's hands. These resources load from the game at runtime. The addon contains no copy of those icons or models.
+The plan uses the game's Paper icon. The addon uses the Hammer view model for the player's hands. These resources load from the game at runtime.
 
 The package includes three PNGs in [legacy_construction](Assets/ui/icons/legacy_construction/).
 

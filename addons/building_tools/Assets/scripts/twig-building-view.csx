@@ -29,7 +29,7 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 
 public class TwigBuildingVisual
 {
-	public PluginProp Piece { get; set; }
+	public StructurePiece Piece { get; set; }
 	public ModelRenderer Stock { get; set; }
 	public ModelRenderer.ShadowRenderType StockShadows { get; set; }
 	public GameObject Branches { get; set; }
@@ -39,6 +39,8 @@ public class TwigBuildingView : Component
 {
 	const float HalfEdge = 98.425f;
 	const float InnerRadius = 56.8257f;
+	readonly HashSet<int> _twigVariants = new HashSet<int>();
+	readonly HashSet<StructurePiece> _tracked = new HashSet<StructurePiece>();
 	readonly List<TwigBuildingVisual> _visuals = new List<TwigBuildingVisual>();
 	readonly Dictionary<string, Model> _models = new Dictionary<string, Model>();
 	readonly Dictionary<int, Texture> _thumbnails = new Dictionary<int, Texture>();
@@ -50,6 +52,18 @@ public class TwigBuildingView : Component
 	int _thumbnailIndex;
 	Material _legacyWood;
 	double _nextUpdate;
+
+	// Variant IDs replicate with the piece, including pieces built before this client joined.
+	protected override void OnStart()
+	{
+		foreach ( var part in new[] { "foundation", "wall", "doorway", "window", "pillar", "ceiling", "stairs", "ramp" } )
+		{
+			_twigVariants.Add( ItemVariants.IdOf( "buildingtools_twig_wood_" + part ) );
+			_twigVariants.Add( ItemVariants.IdOf( "trianglebuilding_twig_wood_" + part ) );
+		}
+		foreach ( var part in new[] { "piece_1", "piece_2", "wood_stairs", "wood_ramp" } )
+			_twigVariants.Add( ItemVariants.IdOf( "trianglebuilding_twig_trianglebuilding_" + part ) );
+	}
 
 	protected override void OnUpdate()
 	{
@@ -73,29 +87,33 @@ public class TwigBuildingView : Component
 					visual.Stock.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 				continue;
 			}
+			_tracked.Remove( visual.Piece );
 			Restore( visual );
 			_visuals.RemoveAt( i );
 		}
 
-		foreach ( var prop in Scene.GetAllComponents<PluginProp>() )
+		foreach ( var piece in Scene.GetAllComponents<StructurePiece>() )
 		{
-			if ( !IsTwig( prop ) || _visuals.Exists( visual => visual.Piece == prop ) ) continue;
-			var stock = prop.Components.Get<ModelRenderer>();
+			if ( !IsTwig( piece ) || _tracked.Contains( piece ) ) continue;
+			var stock = piece.Components.Get<ModelRenderer>();
 			if ( stock == null || stock.Model == null || stock.Model.IsError || !stock.Enabled ) continue;
-			var replacement = GetModel( prop.Asset );
+			var asset = stock.Model.Name;
+			if ( string.IsNullOrEmpty( asset ) ) continue;
+			var replacement = GetModel( asset );
+			if ( replacement == null || replacement.IsError ) continue;
 
 			var branches = Scene.CreateObject();
-			branches.Name = "Twig " + prop.Asset;
+			branches.Name = "Twig " + asset;
 			branches.NetworkMode = NetworkMode.Never;
 			branches.Tags.Add( "twig-building-local-render" );
 			branches.Flags = GameObjectFlags.NotSaved;
-			branches.SetParent( prop.GameObject, false );
+			branches.SetParent( piece.GameObject, false );
 			branches.LocalTransform = new Transform( Vector3.Zero, Rotation.Identity, Vector3.One );
 			var renderer = branches.Components.Create<ModelRenderer>();
-			renderer.Model = replacement ?? stock.Model;
-			if ( replacement == null ) renderer.MaterialOverride = _legacyWood;
+			renderer.Model = replacement;
 			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-			_visuals.Add( new TwigBuildingVisual { Piece = prop, Stock = stock, Branches = branches, StockShadows = stock.RenderType } );
+			_tracked.Add( piece );
+			_visuals.Add( new TwigBuildingVisual { Piece = piece, Stock = stock, Branches = branches, StockShadows = stock.RenderType } );
 			stock.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 		}
 	}
@@ -132,9 +150,8 @@ public class TwigBuildingView : Component
 		image.Dispose();
 	}
 
-	bool IsTwig( PluginProp prop ) =>
-		prop != null && prop.IsValid() && prop.Plugin == "TriangleBuilding" && prop.Solid && !string.IsNullOrEmpty( prop.Asset )
-			&& string.Equals( prop.Tint, "#ae9167", StringComparison.OrdinalIgnoreCase );
+	bool IsTwig( StructurePiece piece ) =>
+		piece != null && piece.IsValid() && _twigVariants.Contains( piece.Variant );
 
 	void Restore( TwigBuildingVisual visual )
 	{
@@ -146,6 +163,7 @@ public class TwigBuildingView : Component
 	{
 		foreach ( var visual in _visuals ) Restore( visual );
 		_visuals.Clear();
+		_tracked.Clear();
 		Game.Scripting.Globals.Set<Dictionary<int, Texture>>( "rustlegacy.buildingtools.twig-icons", null );
 	}
 
